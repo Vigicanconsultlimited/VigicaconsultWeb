@@ -14,6 +14,46 @@ const Toast = Swal.mixin({
   timerProgressBar: true,
 });
 
+// Normalize backend's string-enum status to numeric codes
+const normalizeStatus = (status) => {
+  if (status === null || status === undefined || status === "") return null;
+  if (typeof status === "number") return status;
+
+  const map = {
+    "1": 1,
+    submitted: 1,
+    "2": 2,
+    pending: 2,
+    "3": 3,
+    underreview: 3,
+    "under review": 3,
+    "4": 4,
+    rejected: 4,
+    "5": 5,
+    approved: 5,
+  };
+
+  return map[String(status).toLowerCase()] ?? null;
+};
+
+// Normalize backend's ProgramLevel enum (BSC=0, MSC=1, PHD=2 by default
+// C# numbering, but may serialize as the string name instead).
+const normalizeProgramLevel = (level) => {
+  if (level === null || level === undefined || level === "") return null;
+  if (typeof level === "number") return level;
+
+  const map = {
+    "0": 0,
+    bsc: 0,
+    "1": 1,
+    msc: 1,
+    "2": 2,
+    phd: 2,
+  };
+
+  return map[String(level).toLowerCase()] ?? null;
+};
+
 const DOCUMENTS = {
   "Personal Statement (PS) or SOP": {
     uploadUrl: "PersonalStatement",
@@ -65,7 +105,6 @@ const PHD_REQUIRED = [
   "Academic References",
 ];
 
-// Helper: map label to display "View <Something>"
 const getViewLabel = (label) => {
   switch (label) {
     case "Personal Statement (PS) or SOP":
@@ -113,6 +152,8 @@ export default function SupportingDocuments({ onContinue, onBack }) {
     applicationStatus === 4;
 
   useEffect(() => {
+    let isMounted = true;
+
     const init = async () => {
       if (!authData) {
         setLoading(false);
@@ -124,37 +165,50 @@ export default function SupportingDocuments({ onContinue, onBack }) {
         );
         const sid = data?.result?.id;
         if (!sid) throw new Error("StudentPersonalInformationId missing");
+        if (!isMounted) return;
         setStudentId(sid);
 
+        let currentApplicationStatus = 2;
         try {
           const appResp = await apiInstance.get(
             `StudentApplication/application?StudentPersonalInformationId=${sid}`,
           );
           if (appResp?.data?.result) {
-            setApplicationStatus(appResp.data.result.applicationStatus);
-          } else {
-            setApplicationStatus(2);
+            const normalized = normalizeStatus(
+              appResp.data.result.applicationStatus,
+            );
+            currentApplicationStatus = normalized === null ? 2 : normalized;
           }
         } catch {
-          setApplicationStatus(2);
+          currentApplicationStatus = 2;
         }
+        if (!isMounted) return;
+        setApplicationStatus(currentApplicationStatus);
+
+        const currentCanEdit =
+          currentApplicationStatus === null ||
+          currentApplicationStatus === 2 ||
+          currentApplicationStatus === 4;
 
         // Check if PhD program
+        let phdProgram = false;
         try {
           const acadRes = await apiInstance.get(
             `Academic/StudentInformationId?PersonalInformationId=${sid}`,
           );
-          if (acadRes?.data?.result?.program?.programLevel === 2) {
-            setIsPhDProgram(true);
-          }
+          const level = normalizeProgramLevel(
+            acadRes?.data?.result?.program?.programLevel,
+          );
+          if (level === 2) phdProgram = true;
         } catch {
           // ignore
         }
-        // LocalStorage fallback (optional; aligns with other modules)
-        if (!isPhDProgram) {
+        if (!phdProgram) {
           const lsFlag = localStorage.getItem("isPhDProgram");
-          if (lsFlag === "true") setIsPhDProgram(true);
+          if (lsFlag === "true") phdProgram = true;
         }
+        if (!isMounted) return;
+        setIsPhDProgram(phdProgram);
 
         for (const [label, cfg] of Object.entries(DOCUMENTS)) {
           try {
@@ -166,6 +220,7 @@ export default function SupportingDocuments({ onContinue, onBack }) {
             );
             const res = det?.data?.result;
             if (!res) continue;
+            if (!isMounted) return;
             setDocuments((prev) => ({
               ...prev,
               [label]: {
@@ -173,7 +228,7 @@ export default function SupportingDocuments({ onContinue, onBack }) {
                 docId: res.id,
                 url: res[cfg.downloadKey],
                 viewUrl: res[cfg.viewKey],
-                locked: !canEdit,
+                locked: !currentCanEdit,
               },
             }));
           } catch {
@@ -183,11 +238,15 @@ export default function SupportingDocuments({ onContinue, onBack }) {
       } catch (e) {
         console.warn("Initialization error:", e.message);
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     };
     init();
-  }, [authData, canEdit]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [authData]);
 
   const uploadHandler = async (label, file) => {
     if (!canEdit) {
@@ -375,14 +434,12 @@ export default function SupportingDocuments({ onContinue, onBack }) {
         Upload or review each required document below.
       </div>
 
-      {/* Mobile summary chips */}
       <div className="supporting-chips">
         {summaryChips.map((chip) => (
           <div
             key={chip.label}
-            className={`sup-chip ${
-              chip.uploaded ? "sup-chip--ok" : "sup-chip--pending"
-            }`}
+            className={`sup-chip ${chip.uploaded ? "sup-chip--ok" : "sup-chip--pending"
+              }`}
             onClick={() =>
               setExpanded((prev) => (prev === chip.label ? null : chip.label))
             }
@@ -404,13 +461,12 @@ export default function SupportingDocuments({ onContinue, onBack }) {
         {Object.keys(DOCUMENTS).map((label) => {
           const isOpen = expanded === label;
           const doc = documents[label];
-          const required = isPhDProgram && PHD_REQUIRED.includes(label); // <-- add this
+          const required = isPhDProgram && PHD_REQUIRED.includes(label);
           return (
             <div
               key={label}
-              className={`sup-acc-item ${isOpen ? "open" : ""} ${
-                doc ? "has-file" : ""
-              }`}
+              className={`sup-acc-item ${isOpen ? "open" : ""} ${doc ? "has-file" : ""
+                }`}
             >
               <button
                 type="button"
@@ -443,9 +499,8 @@ export default function SupportingDocuments({ onContinue, onBack }) {
                   onDrop={(e) => onDrop(e, label)}
                 >
                   <label
-                    className={`sup-upload-box ${!canEdit ? "disabled" : ""} ${
-                      doc ? "has-file" : ""
-                    }`}
+                    className={`sup-upload-box ${!canEdit ? "disabled" : ""} ${doc ? "has-file" : ""
+                      }`}
                   >
                     <input
                       type="file"
@@ -484,7 +539,6 @@ export default function SupportingDocuments({ onContinue, onBack }) {
                   {doc && (
                     <div className="sup-file-card">
                       <div className="sup-file-info">
-                        {/* Show uniform "View <Doc Label>" instead of saved filename */}
                         <span
                           className="sup-file-name"
                           title={getViewLabel(label)}
@@ -492,9 +546,9 @@ export default function SupportingDocuments({ onContinue, onBack }) {
                           {getViewLabel(label)}
                         </span>
                         <div className="sup-file-actions">
-                          <a
-                            className="sup-view-link"
-                            href={doc.viewUrl || doc.url}
+
+                          className="sup-view-link"
+                          <a href={doc.viewUrl || doc.url}
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label={getViewLabel(label)}

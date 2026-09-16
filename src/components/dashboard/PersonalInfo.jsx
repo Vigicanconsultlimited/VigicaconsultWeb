@@ -14,6 +14,51 @@ const Toast = Swal.mixin({
   timerProgressBar: true,
 });
 
+// ── Normalize backend's string-enum status ("Pending") to numeric codes ──
+const normalizeStatus = (status) => {
+  if (status === null || status === undefined || status === "") return null;
+  if (typeof status === "number") return status;
+  const map = {
+    "1": 1,
+    submitted: 1,
+    "2": 2,
+    pending: 2,
+    "3": 3,
+    underreview: 3,
+    "under review": 3,
+    "4": 4,
+    rejected: 4,
+    "5": 5,
+    approved: 5,
+  };
+  return map[String(status).toLowerCase()] ?? null;
+};
+
+// ── Backend enum: PreferredPronoun { HeHim, SheHer, TheyThem, Other, PreferNotToSay } ──
+const pronounValueMap = {
+  HeHim: "He/Him",
+  SheHer: "She/Her",
+  TheyThem: "They/Them",
+  Other: "Other",
+  PreferNotToSay: "Prefer not to say",
+};
+const pronounLabelToValue = Object.fromEntries(
+  Object.entries(pronounValueMap).map(([k, v]) => [v, k]),
+);
+
+// ── Backend enum: Gender { Male=1, Female=2, PrefareNotTosay=3, Others=4 } ──
+// Male/Female match display labels directly; the other two need mapping
+// (backend enum names differ from what we show the user, incl. a backend typo).
+const genderValueMap = {
+  Male: "Male",
+  Female: "Female",
+  PrefareNotTosay: "Prefer not to say",
+  Others: "Other",
+};
+const genderLabelToValue = Object.fromEntries(
+  Object.entries(genderValueMap).map(([k, v]) => [v, k]),
+);
+
 export default function PersonalInfo({ onContinue, onBack }) {
   const authData = useAuthStore((state) => state.allUserData);
 
@@ -35,20 +80,32 @@ export default function PersonalInfo({ onContinue, onBack }) {
     "Other",
   ];
 
+  // ── Updated: added "Other" to match backend's 5-value enum ──
   const pronounOptions = [
     "He/Him",
     "She/Her",
     "They/Them",
+    "Other",
     "Prefer not to say",
   ];
 
   const genderOptions = ["Male", "Female", "Prefer not to say", "Other"];
 
-  const getMappedValue = (label, options) => {
-    const index = options.indexOf(label);
-    return index !== -1 ? index + 1 : 0;
-  };
-  const getLabelFromMappedValue = (value, options) => options[value - 1] || "";
+  const requiredFields = [
+    "FirstName",
+    "MiddleName",
+    "LastName",
+    "Phone",
+    "DOB",
+    "Address",
+    "PostCode",
+    "FirstLanguage",
+    "PreferredPronoun",
+    "Gender",
+  ];
+
+  const isDataComplete = (data) =>
+    requiredFields.every((f) => data[f] && String(data[f]).trim() !== "");
 
   const [formData, setFormData] = useState({
     FirstName: "",
@@ -68,7 +125,7 @@ export default function PersonalInfo({ onContinue, onBack }) {
   const [isFormSubmitted, setIsFormSubmitted] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [applicationStatus, setApplicationStatus] = useState(null);
+  const [applicationStatus, setApplicationStatus] = useState(null); // normalized numeric status
   const [personalInfoId, setPersonalInfoId] = useState("");
 
   const canEdit =
@@ -76,14 +133,12 @@ export default function PersonalInfo({ onContinue, onBack }) {
     applicationStatus === 2 ||
     applicationStatus === 4;
 
-  // Fetch existing data
   useEffect(() => {
     const fetchExistingData = async () => {
       if (!authData) {
         setLoading(false);
         return;
       }
-      // ✅ Fixed — works for both regular and Google login
       const userId =
         authData?.id ||
         authData?.["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"] ||
@@ -109,7 +164,7 @@ export default function PersonalInfo({ onContinue, onBack }) {
           setPersonalInfoId(savedData.id || "");
           localStorage.setItem("studentPersonalInfoId", savedData.id || "");
 
-          setFormData({
+          const mappedData = {
             FirstName: savedData.firstName || "",
             MiddleName: savedData.middleName || "",
             LastName: savedData.lastName || "",
@@ -119,18 +174,20 @@ export default function PersonalInfo({ onContinue, onBack }) {
             PostCode: savedData.postCode || "",
             DOB: savedData.dob ? savedData.dob.split("T")[0] : "",
             Id: savedData.id || "",
-            PreferredPronoun: getLabelFromMappedValue(
-              savedData.preferredPronoun,
-              pronounOptions,
-            ),
-            FirstLanguage: getLabelFromMappedValue(
-              savedData.firstLanguage,
-              languageOptions,
-            ),
-            Gender: getLabelFromMappedValue(savedData.gender, genderOptions),
-          });
+            PreferredPronoun:
+              pronounValueMap[savedData.preferredPronoun] ||
+              savedData.preferredPronoun ||
+              "",
+            FirstLanguage: savedData.firstLanguage || "",
+            Gender:
+              genderValueMap[savedData.gender] || savedData.gender || "",
+          };
 
-          setIsFormSubmitted(true);
+          setFormData(mappedData);
+
+          const complete = isDataComplete(mappedData);
+          setIsFormSubmitted(complete);
+          setIsEditing(!complete);
 
           if (savedData.id) {
             try {
@@ -138,7 +195,8 @@ export default function PersonalInfo({ onContinue, onBack }) {
                 `StudentApplication/application?StudentPersonalInformationId=${savedData.id}`,
               );
               if (appResponse?.data?.result) {
-                setApplicationStatus(appResponse.data.result.applicationStatus);
+                const rawStatus = appResponse.data.result.applicationStatus;
+                setApplicationStatus(normalizeStatus(rawStatus));
               }
             } catch {
               setApplicationStatus(2);
@@ -207,12 +265,11 @@ export default function PersonalInfo({ onContinue, onBack }) {
     const payload = new FormData();
     Object.entries({
       ...formData,
-      FirstLanguage: getMappedValue(formData.FirstLanguage, languageOptions),
-      PreferredPronoun: getMappedValue(
+      // ── Convert display labels back to the exact backend enum names ──
+      PreferredPronoun:
+        pronounLabelToValue[formData.PreferredPronoun] ||
         formData.PreferredPronoun,
-        pronounOptions,
-      ),
-      Gender: getMappedValue(formData.Gender, genderOptions),
+      Gender: genderLabelToValue[formData.Gender] || formData.Gender,
     }).forEach(([k, v]) => payload.append(k, v));
 
     try {
@@ -251,12 +308,10 @@ export default function PersonalInfo({ onContinue, onBack }) {
     const payload = new FormData();
     Object.entries({
       ...formData,
-      FirstLanguage: getMappedValue(formData.FirstLanguage, languageOptions),
-      PreferredPronoun: getMappedValue(
+      PreferredPronoun:
+        pronounLabelToValue[formData.PreferredPronoun] ||
         formData.PreferredPronoun,
-        pronounOptions,
-      ),
-      Gender: getMappedValue(formData.Gender, genderOptions),
+      Gender: genderLabelToValue[formData.Gender] || formData.Gender,
     }).forEach(([k, v]) => payload.append(k, v));
 
     try {
@@ -266,7 +321,11 @@ export default function PersonalInfo({ onContinue, onBack }) {
       });
       Swal.close();
       Toast.fire({ icon: "success", title: "Updated successfully" });
-      setIsEditing(false);
+
+      const nowComplete = isDataComplete(formData);
+      setIsFormSubmitted(nowComplete);
+      setIsEditing(!nowComplete);
+
       if (formData.Id) {
         localStorage.setItem("studentPersonalInfoId", formData.Id);
       }
@@ -315,6 +374,12 @@ export default function PersonalInfo({ onContinue, onBack }) {
           <p className="form-subtitle mb-0">
             Ensure accuracy to avoid delays or rejection.
           </p>
+        </div>
+      )}
+
+      {!isFormSubmitted && isEditing && canEdit && (
+        <div className="alert alert-warning mt-3 compact-alert">
+          <strong>Incomplete.</strong> Please fill in all required fields below to continue.
         </div>
       )}
 
@@ -488,7 +553,7 @@ export default function PersonalInfo({ onContinue, onBack }) {
         </div>
       </div>
 
-      {/* Footer Buttons (no fixed positioning) */}
+      {/* Footer Buttons */}
       <div className="form-footer compact-footer">
         <button
           type="button"

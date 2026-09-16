@@ -42,6 +42,7 @@ const getEmailFromToken = (token) => {
     return (
       decoded["email"] ||
       decoded["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"] ||
+      decoded["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name"] ||
       decoded["sub"] ||
       null
     );
@@ -56,6 +57,7 @@ const getIdFromToken = (token) => {
     const decoded = jwtDecode(token);
     return (
       decoded["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"] ||
+      decoded["uid"] ||
       decoded["sub"] ||
       null
     );
@@ -101,12 +103,24 @@ export const setAuthUser = ({ token, refreshToken, user, userRole }) => {
   const role = userRole || getRoleFromToken(token);
   const decoded = jwtDecode(token);
 
-  // ✅ Build clean user object — works for both regular and Google login
-  const userData = user || {
-    id: getIdFromToken(token),
-    email: getEmailFromToken(token),
-    ...decoded,
-  };
+  // ✅ Build clean user object — works for both regular and Google login.
+  // If a backend `user` object was passed (conventional login), merge in
+  // token-decoded id/email as a backfill for any fields it's missing —
+  // without overwriting anything it already has. If no `user` object was
+  // passed (Google login, or cookie-based session restore), fall back
+  // fully to token decoding.
+  const userData = user
+    ? {
+      ...decoded,
+      ...user,
+      id: user.id || getIdFromToken(token),
+      email: user.email || getEmailFromToken(token),
+    }
+    : {
+      id: getIdFromToken(token),
+      email: getEmailFromToken(token),
+      ...decoded,
+    };
 
   Cookies.set("access_token", token, {
     expires: new Date(decoded.exp * 1000),

@@ -15,6 +15,26 @@ const Toast = Swal.mixin({
   timerProgressBar: true,
 });
 
+// ── Normalize backend's string-enum status ("Pending") to numeric codes ──
+const normalizeStatus = (status) => {
+  if (status === null || status === undefined || status === "") return null;
+  if (typeof status === "number") return status;
+  const map = {
+    "1": 1,
+    submitted: 1,
+    "2": 2,
+    pending: 2,
+    "3": 3,
+    underreview: 3,
+    "under review": 3,
+    "4": 4,
+    rejected: 4,
+    "5": 5,
+    approved: 5,
+  };
+  return map[String(status).toLowerCase()] ?? null;
+};
+
 export default function StudentDashboard({
   setCurrentStep,
   handleStartApplication,
@@ -27,7 +47,7 @@ export default function StudentDashboard({
   const [displayName, setDisplayName] = useState("");
   const [initialLoadComplete, setInitialLoadComplete] = useState(false);
   const [personalInfoId, setPersonalInfoId] = useState("");
-  const [applicationStatus, setApplicationStatus] = useState(null);
+  const [applicationStatus, setApplicationStatus] = useState(null); // normalized numeric
 
   const navigate = useNavigate();
 
@@ -69,7 +89,9 @@ export default function StudentDashboard({
               `StudentApplication/application?StudentPersonalInformationId=${currentPersonalInfoId}`
             );
             if (appResponse?.data?.result) {
-              const status = appResponse.data.result.applicationStatus;
+              const status = normalizeStatus(
+                appResponse.data.result.applicationStatus,
+              );
               setApplicationStatus(status);
               fetchedApplicationStatus = status;
             }

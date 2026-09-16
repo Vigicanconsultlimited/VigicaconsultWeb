@@ -5,7 +5,6 @@ import { useAuthStore } from "../../store/auth";
 import VigicaLoader from "../shared/VigicaLoader";
 import Swal from "sweetalert2";
 
-// SweetAlert Toast
 const Toast = Swal.mixin({
   toast: true,
   position: "top",
@@ -13,6 +12,26 @@ const Toast = Swal.mixin({
   timer: 1500,
   timerProgressBar: true,
 });
+
+// ── Normalize backend's string-enum status ("Pending") to numeric codes ──
+const normalizeStatus = (status) => {
+  if (status === null || status === undefined || status === "") return null;
+  if (typeof status === "number") return status;
+  const map = {
+    "1": 1,
+    submitted: 1,
+    "2": 2,
+    pending: 2,
+    "3": 3,
+    underreview: 3,
+    "under review": 3,
+    "4": 4,
+    rejected: 4,
+    "5": 5,
+    approved: 5,
+  };
+  return map[String(status).toLowerCase()] ?? null;
+};
 
 export default function AcademicInfo({
   onContinue,
@@ -39,17 +58,15 @@ export default function AcademicInfo({
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [applicationStatus, setApplicationStatus] = useState(null);
+  const [applicationStatus, setApplicationStatus] = useState(null); // normalized numeric
   const [academicInfoId, setAcademicInfoId] = useState("");
 
   const [isPhDProgram, setIsPhDProgram] = useState(false);
 
-  // Mobile summary chips expand/collapse
   const [showProgramDetailsMobile, setShowProgramDetailsMobile] =
     useState(false);
   const [showSchoolDetailsMobile, setShowSchoolDetailsMobile] = useState(false);
 
-  // Can edit if status null / Pending (2) / Rejected (4)
   const canEdit =
     applicationStatus === null ||
     applicationStatus === 2 ||
@@ -66,6 +83,8 @@ export default function AcademicInfo({
     return map[status] || "Unknown";
   };
 
+  // ⚠️ TEMPORARY — still assumes numeric levels. Needs the real
+  // ProgramLevel enum to fix properly (see note below).
   const getProgramLevelText = (level) => {
     const levels = {
       0: "Undergraduate",
@@ -82,7 +101,6 @@ export default function AcademicInfo({
     (p) => p.id === formData.AcademicProgramId,
   );
 
-  // Load personal info & existing academic record
   useEffect(() => {
     const load = async () => {
       if (!authData) {
@@ -105,7 +123,9 @@ export default function AcademicInfo({
               `StudentApplication/application?StudentPersonalInformationId=${personalInfoId}`,
             );
             if (statusRes?.data?.result) {
-              setApplicationStatus(statusRes.data.result.applicationStatus);
+              setApplicationStatus(
+                normalizeStatus(statusRes.data.result.applicationStatus),
+              );
             } else {
               setApplicationStatus(2);
             }
@@ -135,13 +155,12 @@ export default function AcademicInfo({
     load();
   }, [authData]);
 
-  // Lookup lists
   useEffect(() => {
     (async () => {
       try {
         const r = await apiInstance.get("School");
         if (r?.data?.statusCode === 200) setSchools(r.data.result || []);
-      } catch {}
+      } catch { }
     })();
   }, []);
   useEffect(() => {
@@ -149,7 +168,7 @@ export default function AcademicInfo({
       try {
         const r = await apiInstance.get("AcademicProgram");
         if (r?.data?.statusCode === 200) setPrograms(r.data.result || []);
-      } catch {}
+      } catch { }
     })();
   }, []);
   useEffect(() => {
@@ -157,11 +176,10 @@ export default function AcademicInfo({
       try {
         const r = await apiInstance.get("CourseOfInterest");
         if (r?.data?.statusCode === 200) setCourses(r.data.result || []);
-      } catch {}
+      } catch { }
     })();
   }, []);
 
-  // Map existing academic record once lookups ready
   useEffect(() => {
     const mapRecord = async () => {
       if (
@@ -193,7 +211,7 @@ export default function AcademicInfo({
             SchoolId: schoolId,
             AcademicProgramId: programId,
             CourseOfInterestId: courseId,
-            ResearchTopic: saved.researchTopic || "", // <-- ADDED!
+            ResearchTopic: saved.researchTopic || "",
           }));
         }
       } catch {
@@ -209,7 +227,8 @@ export default function AcademicInfo({
     courses,
   ]);
 
-  // Track PhD
+  // ⚠️ TEMPORARY — programLevel === 2 assumes numeric. Needs the real
+  // ProgramLevel enum to fix properly (see note below).
   useEffect(() => {
     if (formData.AcademicProgramId && programs.length) {
       const p = programs.find((x) => x.id === formData.AcademicProgramId);
@@ -260,7 +279,6 @@ export default function AcademicInfo({
       Toast.fire({ icon: "warning", title: "Fill all required fields" });
       return;
     }
-    // ResearchTopic required for PhD
     if (
       isPhDProgram &&
       (!formData.ResearchTopic || !formData.ResearchTopic.trim())
@@ -277,7 +295,7 @@ export default function AcademicInfo({
     payload.append("SchoolId", formData.SchoolId);
     payload.append("AcademicProgramId", formData.AcademicProgramId);
     payload.append("CourseOfInterestId", formData.CourseOfInterestId);
-    if (isPhDProgram) payload.append("ResearchTopic", formData.ResearchTopic); // <-- ADDED!
+    if (isPhDProgram) payload.append("ResearchTopic", formData.ResearchTopic);
 
     try {
       setSubmitting(true);
@@ -417,14 +435,12 @@ export default function AcademicInfo({
         </div>
       )}
 
-      {/* Mobile summary chips */}
       <div className="mobile-summary-bar">
         {mobileChips.map((chip, i) => (
           <div
             key={i}
-            className={`summary-chip ${
-              chip.expandable ? "chip-expandable" : ""
-            }`}
+            className={`summary-chip ${chip.expandable ? "chip-expandable" : ""
+              }`}
             onClick={chip.expandable ? chip.toggle : undefined}
           >
             <span className="chip-label">{chip.label}:</span>
@@ -490,7 +506,6 @@ export default function AcademicInfo({
           </div>
         )}
 
-      {/* School */}
       <div className="row g-3 pb-2 compact-row">
         <div className="col-12">
           <label className="form-label">
@@ -514,7 +529,6 @@ export default function AcademicInfo({
         </div>
       </div>
 
-      {/* Desktop school detail */}
       {formData.SchoolId && schools.length > 0 && (
         <div className="selected-school-info mb-3 desktop-school-details">
           {schools
@@ -533,7 +547,6 @@ export default function AcademicInfo({
         </div>
       )}
 
-      {/* Program */}
       <div className="row g-3 pb-2 compact-row">
         <div className="col-12">
           <label className="form-label">
@@ -565,7 +578,6 @@ export default function AcademicInfo({
         </div>
       )}
 
-      {/* Course */}
       <div className="row g-3 pb-2 compact-row">
         <div className="col-12">
           <label className="form-label">
@@ -592,7 +604,6 @@ export default function AcademicInfo({
         </div>
       </div>
 
-      {/* Research Topic for PhD only */}
       {isPhDProgram && (
         <div className="row g-3 pb-2 compact-row">
           <div className="col-12">
@@ -668,7 +679,6 @@ export default function AcademicInfo({
         </div>
       )}
 
-      {/* Footer – NOT fixed, matches PersonalInfo style */}
       <div className="form-footer non-fixed-footer">
         <button
           type="button"

@@ -31,8 +31,8 @@ function TeamLogin() {
     } catch (err) {
       setError(
         err.response?.data?.detail ||
-          err.response?.data?.non_field_errors?.[0] ||
-          "Invalid email or password",
+        err.response?.data?.non_field_errors?.[0] ||
+        "Invalid email or password",
       );
     } finally {
       setLoading(false);

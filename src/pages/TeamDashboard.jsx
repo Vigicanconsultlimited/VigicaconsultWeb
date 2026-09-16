@@ -8,6 +8,7 @@ import Appointments from "../components/teamDashboard/sections/Appointments";
 import UpcomingAppointments from "../components/teamDashboard/sections/UpcomingAppointments";
 import EditProfile from "../components/teamDashboard/sections/EditProfile";
 import Settings from "../components/teamDashboard/sections/Settings";
+import TeamDocumentReview from "../components/teamDashboard/sections/TeamDocumentReview";
 import { authApi, bookingApi } from "../utils/teamAuthApi";
 import VigicaLoader from "../components/shared/VigicaLoader";
 import "./TeamDashboardLayout.css";
@@ -50,6 +51,7 @@ function TeamDashboard() {
   const loadInitialData = async () => {
     try {
       const profile = await authApi.getProfile();
+      console.log("Team profile response:", profile); // ← added for debugging
       setUser(profile);
       setGoogleConnected(profile.google_calendar_connected);
 
@@ -191,6 +193,7 @@ function TeamDashboard() {
     setCurrentSection("overview");
   };
 
+
   const handleProfileCreated = (profile) => {
     // Update team member state with the new profile
     setTeamMember(profile);
@@ -216,6 +219,8 @@ function TeamDashboard() {
             onDisconnectGoogle={handleDisconnectGoogle}
           />
         );
+      case "review-documents":
+        return <TeamDocumentReview agentEmail={user?.email} />;
       case "availability":
         return (
           <Availability

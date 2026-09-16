@@ -3,6 +3,7 @@ import "./styles/ApplicationSummary.css";
 import apiInstance from "../../utils/axios";
 import { useAuthStore } from "../../store/auth";
 import Swal from "sweetalert2";
+
 const Toast = Swal.mixin({
   toast: true,
   position: "top",
@@ -11,21 +12,52 @@ const Toast = Swal.mixin({
   timerProgressBar: true,
 });
 
+// Flip to false if AgentEmail should be optional
+const AGENT_EMAIL_REQUIRED = true;
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+// ── Normalize backend's string-enum status ("Pending") to numeric codes ──
+const normalizeStatus = (status) => {
+  if (status === null || status === undefined || status === "") return null;
+  if (typeof status === "number") return status;
+  const map = {
+    "1": 1,
+    submitted: 1,
+    "2": 2,
+    pending: 2,
+    "3": 3,
+    underreview: 3,
+    "under review": 3,
+    "4": 4,
+    rejected: 4,
+    "5": 5,
+    approved: 5,
+  };
+  return map[String(status).toLowerCase()] ?? null;
+};
+
+// Treat a brand-new applicant (status still null) the same as
+// Pending — both should be editable/submittable, along with Rejected.
+const isEditableStatus = (status) =>
+  status === null || status === 2 || status === 4;
+
 function ApplicationSummary({ setCurrentStep }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [personalInfoId, setPersonalInfoId] = useState("");
   const [userName, setUserName] = useState("");
   const authData = useAuthStore((state) => state.allUserData);
-  const [applicationStatus, setApplicationStatus] = useState(null);
-  const [submissionDate, setSubmissionDate] = useState(""); // blank by default
+  const [applicationStatus, setApplicationStatus] = useState(null); // normalized numeric
+  const [submissionDate, setSubmissionDate] = useState("");
   const [isResubmitting, setIsResubmitting] = useState(false);
 
-  // Mobile collapsible states
+  // ── Agent Email ──
+  const [agentEmail, setAgentEmail] = useState("");
+  const [agentEmailError, setAgentEmailError] = useState("");
+  const [agentEmailTouched, setAgentEmailTouched] = useState(false);
+
   const [showInstructionsMobile, setShowInstructionsMobile] = useState(false);
   const [showNextStepsMobile, setShowNextStepsMobile] = useState(false);
-
-  // Remove hardcoded functions
 
   useEffect(() => {
     const fetchPersonalInfo = async () => {
@@ -55,14 +87,21 @@ function ApplicationSummary({ setCurrentStep }) {
                 `StudentApplication/application?StudentPersonalInformationId=${studentId}`
               );
               if (appResponse?.data?.result) {
-                const status = appResponse.data.result.applicationStatus;
+                const result = appResponse.data.result;
+                const status = normalizeStatus(result.applicationStatus);
                 setApplicationStatus(status);
-                // Only set submissionDate if fetched from API
-                if (appResponse.data.result.createdAt) {
-                  setSubmissionDate(appResponse.data.result.createdAt);
+
+                if (result.createdAt) {
+                  setSubmissionDate(result.createdAt);
                 } else {
-                  setSubmissionDate(""); // don't display if not present
+                  setSubmissionDate("");
                 }
+
+                // Prefill AgentEmail if the backend returns it on the application
+                if (result.agentEmail) {
+                  setAgentEmail(result.agentEmail);
+                }
+
                 if (status >= 1 && status !== 4 && status !== 2) {
                   setIsSubmitted(true);
                 } else {
@@ -163,7 +202,6 @@ function ApplicationSummary({ setCurrentStep }) {
     }
   };
 
-  // Only format date if present
   const formatDate = (dateString) => {
     if (!dateString) return null;
     try {
@@ -175,6 +213,47 @@ function ApplicationSummary({ setCurrentStep }) {
     }
   };
 
+  // ── Shared validation ──
+  const validateAgentEmail = () => {
+    setAgentEmailTouched(true);
+    if (!agentEmail) {
+      if (AGENT_EMAIL_REQUIRED) {
+        setAgentEmailError("Agent email is required");
+        return false;
+      }
+      setAgentEmailError("");
+      return true;
+    }
+    if (!isValidEmail(agentEmail)) {
+      setAgentEmailError("Enter a valid email address");
+      return false;
+    }
+    setAgentEmailError("");
+    return true;
+  };
+
+  const handleAgentEmailChange = (value) => {
+    setAgentEmail(value);
+    if (agentEmailTouched) {
+      if (!value && AGENT_EMAIL_REQUIRED) {
+        setAgentEmailError("Agent email is required");
+      } else if (value && !isValidEmail(value)) {
+        setAgentEmailError("Enter a valid email address");
+      } else {
+        setAgentEmailError("");
+      }
+    }
+  };
+
+  // ── Builds the query string with AgentEmail included ──
+  const buildSubmitUrl = () => {
+    const params = new URLSearchParams({
+      StudentPersonalInformationId: personalInfoId,
+    });
+    if (agentEmail) params.append("AgentEmail", agentEmail);
+    return `StudentApplication/application?${params.toString()}`;
+  };
+
   const handleResubmitRejected = async () => {
     if (!personalInfoId) {
       Swal.fire({
@@ -182,6 +261,10 @@ function ApplicationSummary({ setCurrentStep }) {
         text: "Missing personal information.",
         icon: "error",
       });
+      return;
+    }
+    if (!validateAgentEmail()) {
+      Toast.fire({ icon: "warning", title: "Enter a valid agent email" });
       return;
     }
     Swal.fire({
@@ -199,12 +282,9 @@ function ApplicationSummary({ setCurrentStep }) {
           allowOutsideClick: false,
           didOpen: () => Swal.showLoading(),
         });
-        await apiInstance.post(
-          `StudentApplication/application?StudentPersonalInformationId=${personalInfoId}`
-        );
+        await apiInstance.post(buildSubmitUrl());
         Swal.close();
         setApplicationStatus(1);
-        // Do not set submissionDate unless refetched
         setIsSubmitted(true);
         Toast.fire({ icon: "success", title: "Application resubmitted" });
       } catch (error) {
@@ -231,7 +311,7 @@ function ApplicationSummary({ setCurrentStep }) {
       });
       return;
     }
-    if (applicationStatus && ![2, 4].includes(applicationStatus)) {
+    if (!isEditableStatus(applicationStatus)) {
       Swal.fire({
         title: "Cannot Submit",
         text: `Current status: ${getStatusText(
@@ -241,6 +321,11 @@ function ApplicationSummary({ setCurrentStep }) {
       });
       return;
     }
+    if (!validateAgentEmail()) {
+      Toast.fire({ icon: "warning", title: "Enter a valid agent email" });
+      return;
+    }
+
     const isResubmission = applicationStatus === 4;
     Swal.fire({
       title: isResubmission ? "Resubmit Application" : "Submit Application",
@@ -259,13 +344,10 @@ function ApplicationSummary({ setCurrentStep }) {
           allowOutsideClick: false,
           didOpen: () => Swal.showLoading(),
         });
-        await apiInstance.post(
-          `StudentApplication/application?StudentPersonalInformationId=${personalInfoId}`
-        );
+        await apiInstance.post(buildSubmitUrl());
         Swal.close();
         setIsSubmitted(true);
         setApplicationStatus(1);
-        // Do not set submissionDate unless refetched
         Toast.fire({
           icon: "success",
           title: isResubmission ? "Resubmitted" : "Submitted",
@@ -298,11 +380,15 @@ function ApplicationSummary({ setCurrentStep }) {
   const shouldShowSubmissionForm =
     !isSubmitted || applicationStatus === 2 || applicationStatus === 4;
 
-  // Meta detail block (shown for Rejected above instructions)
+  const isSubmitDisabled =
+    isSubmitting ||
+    (AGENT_EMAIL_REQUIRED && !agentEmail) ||
+    (agentEmail && !isValidEmail(agentEmail));
+
   const resubmissionMetaBlock =
     applicationStatus === 4 &&
-    shouldShowSubmissionForm &&
-    (userName || submissionDate) ? (
+      shouldShowSubmissionForm &&
+      (userName || submissionDate) ? (
       <div className="resubmission-meta-block">
         <div className="meta-row">
           <span className="meta-label">Status:</span>
@@ -323,10 +409,38 @@ function ApplicationSummary({ setCurrentStep }) {
       </div>
     ) : null;
 
+  const agentEmailField = (
+    <div className="agent-email-block mb-3">
+      <label
+        htmlFor="agentEmail"
+        style={{ fontWeight: 600, display: "block", marginBottom: 4 }}
+      >
+        Agent Email {AGENT_EMAIL_REQUIRED ? "*" : "(optional)"}
+      </label>
+      <input
+        id="agentEmail"
+        type="email"
+        className="form-control"
+        placeholder="agent@example.com"
+        value={agentEmail}
+        onChange={(e) => handleAgentEmailChange(e.target.value)}
+        onBlur={validateAgentEmail}
+        disabled={isSubmitting || isResubmitting}
+        style={{
+          width: "100%",
+          padding: 8,
+          border: `2px solid ${agentEmailError ? "#dc3545" : "#e5e7eb"}`,
+          borderRadius: 6,
+        }}
+      />
+      {agentEmailError && (
+        <small style={{ color: "#dc3545" }}>{agentEmailError}</small>
+      )}
+    </div>
+  );
+
   return (
     <div className="application-summary-container">
-      {/* Removed mobile meta chips per user request */}
-
       {shouldShowSubmissionForm ? (
         <>
           <h2 className="application-summary-title">Review &amp; Submit</h2>
@@ -350,7 +464,8 @@ function ApplicationSummary({ setCurrentStep }) {
 
           {resubmissionMetaBlock}
 
-          {/* Mobile collapsible instructions */}
+          {agentEmailField}
+
           <div className="mobile-collapse-wrapper">
             <button
               type="button"
@@ -362,21 +477,20 @@ function ApplicationSummary({ setCurrentStep }) {
               {applicationStatus === 4
                 ? "Resubmission Instructions"
                 : applicationStatus === 2
-                ? "Submission Instructions"
-                : "Status Notes"}
+                  ? "Submission Instructions"
+                  : "Status Notes"}
             </button>
             <div
-              className={`collapse-content ${
-                showInstructionsMobile ? "open" : ""
-              }`}
+              className={`collapse-content ${showInstructionsMobile ? "open" : ""
+                }`}
             >
               <div className="summary-instructions">
                 <p className="mobile-heading">
                   {applicationStatus === 2
                     ? "Once you submit:"
                     : applicationStatus === 4
-                    ? "To resubmit:"
-                    : "Information:"}
+                      ? "To resubmit:"
+                      : "Information:"}
                 </p>
                 <ul>
                   {statusContent.instructions.map((instruction, index) => (
@@ -398,15 +512,14 @@ function ApplicationSummary({ setCurrentStep }) {
             </div>
           </div>
 
-          {/* Desktop instructions */}
           <div className="desktop-only">
             <div className="summary-instructions">
               <p>
                 {applicationStatus === 2
                   ? "Once you submit your application:"
                   : applicationStatus === 4
-                  ? "To resubmit your application:"
-                  : "Current status information:"}
+                    ? "To resubmit your application:"
+                    : "Current status information:"}
               </p>
               <ul>
                 {statusContent.instructions.map((instruction, index) => (
@@ -446,11 +559,16 @@ function ApplicationSummary({ setCurrentStep }) {
                   ✏️ Edit Application
                 </button>
               )}
-              {(applicationStatus === 2 || applicationStatus === 4) && (
+              {isEditableStatus(applicationStatus) && (
                 <button
                   onClick={handleFinalSubmit}
                   className="btn btn-primary application-summary-button submit-button"
-                  disabled={isSubmitting}
+                  disabled={isSubmitDisabled}
+                  title={
+                    isSubmitDisabled && AGENT_EMAIL_REQUIRED && !agentEmail
+                      ? "Enter an agent email to continue"
+                      : undefined
+                  }
                 >
                   {isSubmitting ? (
                     <>
@@ -473,7 +591,6 @@ function ApplicationSummary({ setCurrentStep }) {
             </div>
           </div>
 
-          {/* Mobile stacked buttons */}
           <div className="mobile-button-stack">
             <button
               onClick={() => setCurrentStep("supporting-documents")}
@@ -491,19 +608,19 @@ function ApplicationSummary({ setCurrentStep }) {
                 ✏️ Edit
               </button>
             )}
-            {(applicationStatus === 2 || applicationStatus === 4) && (
+            {isEditableStatus(applicationStatus) && (
               <button
                 onClick={handleFinalSubmit}
                 className="btn btn-primary"
-                disabled={isSubmitting}
+                disabled={isSubmitDisabled}
               >
                 {isSubmitting
                   ? applicationStatus === 4
                     ? "Resubmitting..."
                     : "Submitting..."
                   : applicationStatus === 4
-                  ? "Resubmit 🔄"
-                  : "Submit 🚀"}
+                    ? "Resubmit 🔄"
+                    : "Submit 🚀"}
               </button>
             )}
           </div>
@@ -514,10 +631,10 @@ function ApplicationSummary({ setCurrentStep }) {
             {applicationStatus === 5
               ? "Application Approved! 🎉"
               : applicationStatus === 4
-              ? "Application Rejected"
-              : applicationStatus === 3
-              ? "Application Under Review 🔍"
-              : "Application Submitted ✅"}
+                ? "Application Rejected"
+                : applicationStatus === 3
+                  ? "Application Under Review 🔍"
+                  : "Application Submitted ✅"}
           </h2>
 
           <div
@@ -547,9 +664,8 @@ function ApplicationSummary({ setCurrentStep }) {
               {showNextStepsMobile ? "−" : "+"} Next Steps
             </button>
             <div
-              className={`collapse-content ${
-                showNextStepsMobile ? "open" : ""
-              }`}
+              className={`collapse-content ${showNextStepsMobile ? "open" : ""
+                }`}
             >
               <ul className="compact-ul">
                 {getStatusContent(applicationStatus || 1).instructions.map(
@@ -567,10 +683,10 @@ function ApplicationSummary({ setCurrentStep }) {
                 {applicationStatus === 5
                   ? "Enrollment Steps"
                   : applicationStatus === 4
-                  ? "Resubmission Options"
-                  : applicationStatus === 3
-                  ? "What Happens Next"
-                  : "Next Steps"}
+                    ? "Resubmission Options"
+                    : applicationStatus === 3
+                      ? "What Happens Next"
+                      : "Next Steps"}
               </h3>
               <ul>
                 {getStatusContent(applicationStatus || 1).instructions.map(
@@ -582,7 +698,6 @@ function ApplicationSummary({ setCurrentStep }) {
             </div>
           </div>
 
-          {/* Only show applicant and submission/rejection date if fetched */}
           {(userName || submissionDate) && (
             <div className="submission-details compact-details">
               {userName && (
@@ -596,6 +711,11 @@ function ApplicationSummary({ setCurrentStep }) {
                     {applicationStatus === 4 ? "Rejection" : "Submission"} Date:
                   </strong>{" "}
                   {formatDate(submissionDate)}
+                </p>
+              )}
+              {agentEmail && (
+                <p>
+                  <strong>Agent Email:</strong> {agentEmail}
                 </p>
               )}
             </div>

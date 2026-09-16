@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import apiInstance from "../../utils/axios";
 import { useAuthStore } from "../../store/auth";
 import VigicaLoader from "../shared/VigicaLoader";
@@ -14,7 +14,47 @@ const Toast = Swal.mixin({
   timerProgressBar: true,
 });
 
-// Base document types (Research Proposal appended dynamically for PhD)
+// Normalize backend's string-enum status to numeric codes
+const normalizeStatus = (status) => {
+  if (status === null || status === undefined || status === "") return null;
+  if (typeof status === "number") return status;
+
+  const map = {
+    "1": 1,
+    submitted: 1,
+    "2": 2,
+    pending: 2,
+    "3": 3,
+    underreview: 3,
+    "under review": 3,
+    "4": 4,
+    rejected: 4,
+    "5": 5,
+    approved: 5,
+  };
+
+  return map[String(status).toLowerCase()] ?? null;
+};
+
+// Normalize backend's ProgramLevel enum (BSC=0, MSC=1, PHD=2 by default
+// C# numbering, but may serialize as the string name instead).
+const normalizeProgramLevel = (level) => {
+  if (level === null || level === undefined || level === "") return null;
+  if (typeof level === "number") return level;
+
+  const map = {
+    "0": 0,
+    bsc: 0,
+    "1": 1,
+    msc: 1,
+    "2": 2,
+    phd: 2,
+  };
+
+  return map[String(level).toLowerCase()] ?? null;
+};
+
+// Base document types
 const baseDocumentTypes = [
   "Degree Certificate",
   "WAEC Certificate",
@@ -66,6 +106,7 @@ export default function AcademicDocuments({ onContinue, onBack }) {
   const [studentPersonalInfoId, setStudentPersonalInfoId] = useState("");
   const [applicationStatus, setApplicationStatus] = useState(null);
   const [isPhDProgram, setIsPhDProgram] = useState(false);
+
   const phdRequiredTypes = ["Research Proposal", "Official Transcript"];
 
   const [documentTypes, setDocumentTypes] = useState([...baseDocumentTypes]);
@@ -75,145 +116,187 @@ export default function AcademicDocuments({ onContinue, onBack }) {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
 
-  const dropRef = useRef(null);
-
   const getStatusText = (status) => {
-    const m = {
+    const statusMap = {
       1: "Submitted",
       2: "Pending",
       3: "Under Review",
       4: "Rejected",
       5: "Approved",
     };
-    return m[status] || "Unknown";
+    return statusMap[status] || "Unknown";
   };
 
-  // Can edit when status is null / Pending / Rejected
   const canEdit =
     applicationStatus === null ||
     applicationStatus === 2 ||
     applicationStatus === 4;
 
-  // Use same "View <Doc>" label pattern as SupportingDocuments
   const getViewLabel = (type) => {
-    if (type === "Proof of English Proficiency") return "View English Proof";
+    if (type === "Proof of English Proficiency") {
+      return "View English Proof";
+    }
     return `View ${type}`;
   };
 
-  // Fetch foundational data
   useEffect(() => {
+    let isMounted = true;
+
     const load = async () => {
       if (!authData) {
-        setLoading(false);
+        if (isMounted) setLoading(false);
         return;
       }
+
       try {
         const userId = authData.uid;
+
+        if (!userId) {
+          setLoading(false);
+          return;
+        }
+
         const personalRes = await apiInstance.get(
-          `StudentPersonalInfo/user/${userId}`,
+          `StudentPersonalInfo/user/${userId}`
         );
         const personalInfo = personalRes?.data?.result;
         const personalId = personalInfo?.id;
+
         if (!personalId) {
           setLoading(false);
           return;
         }
+
+        if (!isMounted) return;
         setStudentPersonalInfoId(personalId);
 
-        // Application status
+        let currentApplicationStatus = 2;
+
         try {
           const appRes = await apiInstance.get(
-            `StudentApplication/application?StudentPersonalInformationId=${personalId}`,
+            `StudentApplication/application?StudentPersonalInformationId=${personalId}`
           );
+
           if (appRes?.data?.result) {
-            setApplicationStatus(appRes.data.result.applicationStatus);
-          } else {
-            setApplicationStatus(2);
+            const normalized = normalizeStatus(
+              appRes.data.result.applicationStatus
+            );
+            currentApplicationStatus = normalized === null ? 2 : normalized;
           }
-        } catch {
-          setApplicationStatus(2);
+        } catch (error) {
+          console.warn("Unable to load application status:", error);
+          currentApplicationStatus = 2;
         }
 
-        // Academic info for PhD detection
+        if (!isMounted) return;
+        setApplicationStatus(currentApplicationStatus);
+
+        const currentCanEdit =
+          currentApplicationStatus === null ||
+          currentApplicationStatus === 2 ||
+          currentApplicationStatus === 4;
+
+        let phdProgram = false;
+
         try {
           const acadRes = await apiInstance.get(
-            `Academic/StudentInformationId?PersonalInformationId=${personalId}`,
+            `Academic/StudentInformationId?PersonalInformationId=${personalId}`
           );
-          if (acadRes?.data?.result) {
-            const level = acadRes.data.result?.program?.programLevel;
-            if (level === 2) {
-              setIsPhDProgram(true);
-              setDocumentTypes((prev) =>
-                prev.includes("Research Proposal")
-                  ? prev
-                  : [...prev, "Research Proposal"],
-              );
-            }
+          const academicResult = acadRes?.data?.result;
+          const level = normalizeProgramLevel(
+            academicResult?.program?.programLevel
+          );
+
+          if (level === 2) {
+            phdProgram = true;
           }
-        } catch {
-          // ignore
+        } catch (error) {
+          console.warn("Unable to determine program level:", error);
         }
 
-        if (!isPhDProgram) {
+        if (!phdProgram) {
           const lsFlag = localStorage.getItem("isPhDProgram");
           if (lsFlag === "true") {
-            setIsPhDProgram(true);
-            setDocumentTypes((prev) =>
-              prev.includes("Research Proposal")
-                ? prev
-                : [...prev, "Research Proposal"],
-            );
+            phdProgram = true;
           }
         }
 
-        // Pre-fetch existing documents
+        if (!isMounted) return;
+        setIsPhDProgram(phdProgram);
+
+        if (phdProgram) {
+          setDocumentTypes((prev) =>
+            prev.includes("Research Proposal")
+              ? prev
+              : [...prev, "Research Proposal"]
+          );
+        } else {
+          setDocumentTypes([...baseDocumentTypes]);
+        }
+
         const allPotentialTypes = [...baseDocumentTypes, "Research Proposal"];
+
         const fetches = allPotentialTypes.map(async (type) => {
           const meta = documentAPIMap[type];
           if (!meta) return null;
+
           try {
             const fileRes = await apiInstance.get(
-              `${meta.uploadUrl}/${personalId}`,
+              `${meta.uploadUrl}/${personalId}`
             );
             const docId = fileRes?.data?.result?.id;
             if (!docId) return null;
+
             const docDetailsRes = await apiInstance.get(
-              `${meta.statusUrl}?DocId=${docId}`,
+              `${meta.statusUrl}?DocId=${docId}`
             );
             const data = docDetailsRes?.data?.result;
             if (!data) return null;
+
+            const downloadUrl = data[meta.downloadKey];
+            const viewUrl = data[meta.viewKey];
+
             return {
               type,
               file: {
-                name: data[meta.downloadKey]?.split("/").pop(),
-                url: data[meta.downloadKey],
-                viewUrl: data[meta.viewKey],
+                name: downloadUrl?.split("/").pop() || `${type}.pdf`,
+                url: downloadUrl,
+                viewUrl,
                 docId: data.id,
-                locked: !canEdit,
+                locked: !currentCanEdit,
               },
             };
-          } catch {
+          } catch (error) {
             return null;
           }
         });
 
         const results = await Promise.all(fetches);
+        if (!isMounted) return;
+
         const existing = {};
-        results.forEach((r) => {
-          if (r) existing[r.type] = r.file;
+        results.forEach((result) => {
+          if (result) existing[result.type] = result.file;
         });
+
         setUploadedFiles(existing);
       } catch (err) {
-        console.warn("Error initializing docs module:", err.message);
+        console.warn("Error initializing docs module:", err?.message || err);
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     };
-    load();
-  }, [authData, isPhDProgram, canEdit]);
 
-  const handleToggle = (type) =>
+    load();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [authData]);
+
+  const handleToggle = (type) => {
     setExpanded((prev) => (prev === type ? null : type));
+  };
 
   const showBlockingLoader = (title) =>
     Swal.fire({
@@ -221,10 +304,14 @@ export default function AcademicDocuments({ onContinue, onBack }) {
       html: "Please wait",
       allowOutsideClick: false,
       allowEscapeKey: false,
-      didOpen: () => Swal.showLoading(),
+      didOpen: () => {
+        Swal.showLoading();
+      },
     });
 
   const uploadFile = async (type, file) => {
+    if (!file) return;
+
     if (!canEdit) {
       Toast.fire({
         icon: "warning",
@@ -232,53 +319,66 @@ export default function AcademicDocuments({ onContinue, onBack }) {
       });
       return;
     }
+
     const meta = documentAPIMap[type];
     if (!meta) return;
+
+    if (!studentPersonalInfoId) {
+      Toast.fire({
+        icon: "error",
+        title: "Student information is not available.",
+      });
+      return;
+    }
 
     const formData = new FormData();
     formData.append("Document", file);
     formData.append("StudentPersonalInformationId", studentPersonalInfoId);
 
     try {
-      setErrors((p) => ({ ...p, [type]: null }));
+      setErrors((prev) => ({ ...prev, [type]: null }));
       showBlockingLoader(`Uploading ${type}...`);
 
       await apiInstance.post(meta.uploadUrl, formData, {
         headers: { "Content-Type": "multipart/form-data" },
-        onUploadProgress: (e) => {
-          const pct = Math.round((e.loaded * 100) / e.total);
-          setUploadProgress((prev) => ({ ...prev, [type]: pct }));
+        onUploadProgress: (event) => {
+          if (!event.total) return;
+          const percentage = Math.round((event.loaded * 100) / event.total);
+          setUploadProgress((prev) => ({ ...prev, [type]: percentage }));
         },
       });
 
       Swal.close();
 
-      // Refetch doc metadata to get final URLs
       try {
         const fileRes = await apiInstance.get(
-          `${meta.uploadUrl}/${studentPersonalInfoId}`,
+          `${meta.uploadUrl}/${studentPersonalInfoId}`
         );
         const docId = fileRes?.data?.result?.id;
+
         if (docId) {
           const docDetailsRes = await apiInstance.get(
-            `${meta.statusUrl}?DocId=${docId}`,
+            `${meta.statusUrl}?DocId=${docId}`
           );
           const data = docDetailsRes?.data?.result;
+
           if (data) {
+            const downloadUrl = data[meta.downloadKey];
+            const viewUrl = data[meta.viewKey];
+
             setUploadedFiles((prev) => ({
               ...prev,
               [type]: {
-                name: data[meta.downloadKey]?.split("/").pop() || file.name,
-                url: data[meta.downloadKey],
-                viewUrl: data[meta.viewKey],
+                name: downloadUrl?.split("/").pop() || file.name,
+                url: downloadUrl,
+                viewUrl,
                 docId: data.id,
                 locked: !canEdit,
               },
             }));
           }
         }
-      } catch {
-        // fallback
+      } catch (error) {
         setUploadedFiles((prev) => ({
           ...prev,
           [type]: {
@@ -289,19 +389,22 @@ export default function AcademicDocuments({ onContinue, onBack }) {
           },
         }));
       }
+
       Toast.fire({ icon: "success", title: `${type} uploaded` });
     } catch (err) {
       Swal.close();
-      const msg =
+      const message =
         err?.response?.data?.message || "Upload failed. Please try again.";
-      setErrors((prev) => ({ ...prev, [type]: msg }));
-      Toast.fire({ icon: "error", title: msg });
+      setErrors((prev) => ({ ...prev, [type]: message }));
+      Toast.fire({ icon: "error", title: message });
     } finally {
       setUploadProgress((prev) => ({ ...prev, [type]: null }));
     }
   };
 
   const validateAndUpload = (type, file) => {
+    if (!file) return;
+
     if (!canEdit) {
       Toast.fire({
         icon: "warning",
@@ -309,18 +412,18 @@ export default function AcademicDocuments({ onContinue, onBack }) {
       });
       return;
     }
-    if (
-      file &&
-      [
-        "application/pdf",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      ].includes(file.type)
-    ) {
+
+    const allowedTypes = [
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ];
+
+    if (allowedTypes.includes(file.type)) {
       uploadFile(type, file);
     } else {
-      const msg = "Only PDF or DOCX files are allowed.";
-      setErrors((p) => ({ ...p, [type]: msg }));
-      Toast.fire({ icon: "error", title: msg });
+      const message = "Only PDF or DOCX files are allowed.";
+      setErrors((prev) => ({ ...prev, [type]: message }));
+      Toast.fire({ icon: "error", title: message });
     }
   };
 
@@ -332,47 +435,67 @@ export default function AcademicDocuments({ onContinue, onBack }) {
       });
       return;
     }
+
     const meta = documentAPIMap[type];
     if (!meta) return;
-    const docId = uploadedFiles[type]?.docId;
-    if (!docId) return;
 
-    const confirm = await Swal.fire({
+    const docId = uploadedFiles[type]?.docId;
+    if (!docId) {
+      Toast.fire({ icon: "warning", title: "Document ID not found." });
+      return;
+    }
+
+    const confirmation = await Swal.fire({
       title: `Delete ${type}?`,
       text: "This action cannot be undone.",
       icon: "warning",
       showCancelButton: true,
       confirmButtonText: "Yes, delete it",
+      cancelButtonText: "Cancel",
     });
-    if (!confirm.isConfirmed) return;
+
+    if (!confirmation.isConfirmed) return;
 
     try {
       await apiInstance.delete(`${meta.deleteUrl}/${docId}`);
       setUploadedFiles((prev) => {
-        const cp = { ...prev };
-        delete cp[type];
-        return cp;
+        const copy = { ...prev };
+        delete copy[type];
+        return copy;
       });
       Toast.fire({ icon: "success", title: `${type} deleted` });
     } catch (err) {
-      const msg =
+      const message =
         err?.response?.data?.message || "Error deleting document file.";
-      setErrors((p) => ({ ...p, [type]: msg }));
-      Toast.fire({ icon: "error", title: msg });
+      setErrors((prev) => ({ ...prev, [type]: message }));
+      Toast.fire({ icon: "error", title: message });
     }
   };
 
-  const handleDrop = (e, type) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files[0];
+  const handleDrop = (event, type) => {
+    event.preventDefault();
+
+    if (!canEdit) {
+      Toast.fire({
+        icon: "warning",
+        title: `Cannot edit. Status: ${getStatusText(applicationStatus)}`,
+      });
+      return;
+    }
+
+    const file = event.dataTransfer?.files?.[0];
     validateAndUpload(type, file);
   };
-  const handleDragOver = (e) => e.preventDefault();
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
+  const handleDragOver = (event) => {
+    event.preventDefault();
+  };
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+
     if (isPhDProgram) {
-      const missing = phdRequiredTypes.filter((t) => !uploadedFiles[t]);
+      const missing = phdRequiredTypes.filter((type) => !uploadedFiles[type]);
       if (missing.length > 0) {
         Swal.fire({
           icon: "warning",
@@ -383,14 +506,13 @@ export default function AcademicDocuments({ onContinue, onBack }) {
       }
     }
 
-    onContinue && onContinue();
+    if (onContinue) onContinue();
   };
 
-  // Mobile summary chips
-  const mobileSummary = documentTypes.map((t) => {
-    const uploaded = !!uploadedFiles[t];
-    const required = isPhDProgram && phdRequiredTypes.includes(t);
-    return { t, uploaded, required };
+  const mobileSummary = documentTypes.map((type) => {
+    const uploaded = !!uploadedFiles[type];
+    const required = isPhDProgram && phdRequiredTypes.includes(type);
+    return { t: type, uploaded, required };
   });
 
   if (loading) {
@@ -416,7 +538,7 @@ export default function AcademicDocuments({ onContinue, onBack }) {
         <div
           className={`application-status ${getStatusText(applicationStatus)
             .toLowerCase()
-            .replace(" ", "-")}`}
+            .replace(/\s+/g, "-")}`}
         >
           <p>
             Status: <strong>{getStatusText(applicationStatus)}</strong>
@@ -431,28 +553,31 @@ export default function AcademicDocuments({ onContinue, onBack }) {
             Transcript are required.
           </div>
         )}
+
         {!canEdit && (
           <div className="alert alert-primary compact-alert mb-2">
             <strong>Notice:</strong> Editing disabled at current status.
           </div>
         )}
-        Upload each required document as PDF or DOCX. Click a section to expand.
+
+        Upload each required document as PDF or DOCX. Click a section to
+        expand.
       </div>
 
-      {/* Mobile summary chips */}
       <div className="docs-summary-chips">
         {mobileSummary.map(({ t, uploaded, required }) => (
           <div
             key={t}
-            className={`doc-chip ${
-              uploaded ? "doc-chip--ok" : "doc-chip--pending"
-            } ${required ? "doc-chip--required" : ""}`}
+            className={`doc-chip ${uploaded ? "doc-chip--ok" : "doc-chip--pending"
+              } ${required ? "doc-chip--required" : ""}`}
             onClick={() => handleToggle(t)}
           >
             <span className="doc-chip-label">
               {t === "Proof of English Proficiency" ? "English Proof" : t}
             </span>
+
             {required && <span className="doc-chip-req">*</span>}
+
             <span className="doc-chip-status">
               {uploaded ? "✓" : required ? "!" : "•"}
             </span>
@@ -468,9 +593,8 @@ export default function AcademicDocuments({ onContinue, onBack }) {
 
           return (
             <div
-              className={`accordion-item-doc ${isOpen ? "open" : ""} ${
-                isRequired ? "required-doc" : ""
-              }`}
+              className={`accordion-item-doc ${isOpen ? "open" : ""} ${isRequired ? "required-doc" : ""
+                }`}
               key={type}
             >
               <button
@@ -481,8 +605,11 @@ export default function AcademicDocuments({ onContinue, onBack }) {
               >
                 <span className="acc-title">
                   {type}
-                  {isRequired && <span className="required-asterisk">*</span>}
+                  {isRequired && (
+                    <span className="required-asterisk">*</span>
+                  )}
                 </span>
+
                 <span className="acc-state">
                   {meta ? (
                     <span className="badge-uploaded">Uploaded</span>
@@ -498,24 +625,25 @@ export default function AcademicDocuments({ onContinue, onBack }) {
               {isOpen && (
                 <div
                   className="accordion-body-doc"
-                  onDrop={(e) => handleDrop(e, type)}
+                  onDrop={(event) => handleDrop(event, type)}
                   onDragOver={handleDragOver}
-                  ref={dropRef}
                 >
                   <label
-                    className={`upload-box-doc ${!canEdit ? "disabled" : ""} ${
-                      meta ? "has-file" : ""
-                    }`}
+                    className={`upload-box-doc ${!canEdit ? "disabled" : ""
+                      } ${meta ? "has-file" : ""}`}
                   >
                     <input
                       type="file"
                       accept=".pdf,.docx"
                       disabled={!canEdit}
-                      onChange={(e) =>
-                        validateAndUpload(type, e.target.files[0])
-                      }
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        validateAndUpload(type, file);
+                        event.target.value = "";
+                      }}
                       className="hidden-input"
                     />
+
                     <div className="upload-prompt">
                       {canEdit
                         ? meta
@@ -525,26 +653,26 @@ export default function AcademicDocuments({ onContinue, onBack }) {
                     </div>
                   </label>
 
-                  {uploadProgress[type] && (
-                    <div className="progress-wrapper">
-                      <div className="progress-bar">
-                        <div
-                          className="progress-bar-fill"
-                          style={{ width: `${uploadProgress[type]}%` }}
-                        />
+                  {uploadProgress[type] !== null &&
+                    uploadProgress[type] !== undefined && (
+                      <div className="progress-wrapper">
+                        <div className="progress-bar">
+                          <div
+                            className="progress-bar-fill"
+                            style={{ width: `${uploadProgress[type]}%` }}
+                          />
+                        </div>
+                        <span className="progress-text">
+                          {uploadProgress[type]}%
+                        </span>
                       </div>
-                      <span className="progress-text">
-                        {uploadProgress[type]}%
-                      </span>
-                    </div>
-                  )}
+                    )}
 
                   {errors[type] && (
                     <div className="error-text mt-1">{errors[type]}</div>
                   )}
 
                   {meta && (
-                    /* Reuse SupportingDocuments view style classes */
                     <div className="sup-file-card acad-file-card">
                       <div className="sup-file-info">
                         <span
@@ -553,16 +681,28 @@ export default function AcademicDocuments({ onContinue, onBack }) {
                         >
                           {getViewLabel(type)}
                         </span>
+
                         <div className="sup-file-actions">
-                          <a
-                            href={meta.viewUrl || meta.url}
+
+                          <a href={meta.viewUrl || meta.url || "#"}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="sup-view-link"
                             aria-label={getViewLabel(type)}
+                            onClick={(event) => {
+                              const url = meta.viewUrl || meta.url;
+                              if (!url || url === "#") {
+                                event.preventDefault();
+                                Toast.fire({
+                                  icon: "warning",
+                                  title: "Document link is not available.",
+                                });
+                              }
+                            }}
                           >
                             Open
                           </a>
+
                           {!meta.locked && canEdit && (
                             <button
                               type="button"
@@ -592,7 +732,6 @@ export default function AcademicDocuments({ onContinue, onBack }) {
         })}
       </div>
 
-      {/* Footer buttons */}
       <div className="docs-footer form-footer non-fixed-footer">
         <button
           type="button"

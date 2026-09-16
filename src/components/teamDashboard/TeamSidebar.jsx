@@ -13,6 +13,7 @@ import {
   CalendarClock,
   UserCog,
   Edit3,
+  FileCheck,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import "./styles/TeamSidebar.css";
@@ -25,8 +26,8 @@ export default function TeamSidebar({
 }) {
   const [appointmentsDropdownOpen, setAppointmentsDropdownOpen] = useState(
     currentSection === "appointments" ||
-      currentSection === "availability" ||
-      currentSection === "upcoming",
+    currentSection === "availability" ||
+    currentSection === "upcoming",
   );
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(
     currentSection === "edit-profile" || currentSection === "settings",
@@ -47,7 +48,6 @@ export default function TeamSidebar({
     setProfileDropdownOpen((open) => !open);
   };
 
-  // Determine active states
   const isAppointmentSection = [
     "appointments",
     "availability",
@@ -85,20 +85,28 @@ export default function TeamSidebar({
               {/* Overview */}
               <button
                 onClick={() => handleMenuClick("overview")}
-                className={`sidebar-menu-item-redesign ${
-                  currentSection === "overview" ? "active" : ""
-                }`}
+                className={`sidebar-menu-item-redesign ${currentSection === "overview" ? "active" : ""
+                  }`}
               >
                 <BarChart3 size={20} className="menu-icon" />
                 <span className="menu-text">Overview</span>
               </button>
 
+              {/* Review Documents */}
+              <button
+                onClick={() => handleMenuClick("review-documents")}
+                className={`sidebar-menu-item-redesign ${currentSection === "review-documents" ? "active" : ""
+                  }`}
+              >
+                <FileCheck size={20} className="menu-icon" />
+                <span className="menu-text">Review Documents</span>
+              </button>
+
               {/* Manage Appointments Dropdown */}
               <div className="sidebar-dropdown-container">
                 <button
-                  className={`sidebar-menu-item-redesign sidebar-dropdown-toggle ${
-                    isAppointmentSection ? "active" : ""
-                  }`}
+                  className={`sidebar-menu-item-redesign sidebar-dropdown-toggle ${isAppointmentSection ? "active" : ""
+                    }`}
                   onClick={handleAppointmentsDropdown}
                   aria-expanded={appointmentsDropdownOpen}
                 >
@@ -114,27 +122,24 @@ export default function TeamSidebar({
                   <div className="sidebar-dropdown-list">
                     <button
                       onClick={() => handleMenuClick("appointments")}
-                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${
-                        currentSection === "appointments" ? "active" : ""
-                      }`}
+                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${currentSection === "appointments" ? "active" : ""
+                        }`}
                     >
                       <CalendarCheck size={17} className="menu-icon" />
                       <span className="menu-text">All Appointments</span>
                     </button>
                     <button
                       onClick={() => handleMenuClick("availability")}
-                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${
-                        currentSection === "availability" ? "active" : ""
-                      }`}
+                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${currentSection === "availability" ? "active" : ""
+                        }`}
                     >
                       <Clock size={17} className="menu-icon" />
                       <span className="menu-text">Availability</span>
                     </button>
                     <button
                       onClick={() => handleMenuClick("upcoming")}
-                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${
-                        currentSection === "upcoming" ? "active" : ""
-                      }`}
+                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${currentSection === "upcoming" ? "active" : ""
+                        }`}
                     >
                       <CalendarClock size={17} className="menu-icon" />
                       <span className="menu-text">Upcoming</span>
@@ -146,9 +151,8 @@ export default function TeamSidebar({
               {/* Manage Profile Dropdown */}
               <div className="sidebar-dropdown-container">
                 <button
-                  className={`sidebar-menu-item-redesign sidebar-dropdown-toggle ${
-                    isProfileSection ? "active" : ""
-                  }`}
+                  className={`sidebar-menu-item-redesign sidebar-dropdown-toggle ${isProfileSection ? "active" : ""
+                    }`}
                   onClick={handleProfileDropdown}
                   aria-expanded={profileDropdownOpen}
                 >
@@ -164,18 +168,16 @@ export default function TeamSidebar({
                   <div className="sidebar-dropdown-list">
                     <button
                       onClick={() => handleMenuClick("edit-profile")}
-                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${
-                        currentSection === "edit-profile" ? "active" : ""
-                      }`}
+                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${currentSection === "edit-profile" ? "active" : ""
+                        }`}
                     >
                       <Edit3 size={17} className="menu-icon" />
                       <span className="menu-text">Edit Profile</span>
                     </button>
                     <button
                       onClick={() => handleMenuClick("settings")}
-                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${
-                        currentSection === "settings" ? "active" : ""
-                      }`}
+                      className={`sidebar-menu-item-redesign sidebar-dropdown-item ${currentSection === "settings" ? "active" : ""
+                        }`}
                     >
                       <Settings size={17} className="menu-icon" />
                       <span className="menu-text">Settings</span>
