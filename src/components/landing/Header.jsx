@@ -203,8 +203,8 @@ function Header() {
       {/* Contact Bar */}
       <div
         className={`bg-blue-600 text-white transition-all duration-300 ${scrolled
-            ? "opacity-0 h-0 py-0 overflow-hidden"
-            : "opacity-100 py-1 md:py-2"
+          ? "opacity-0 h-0 py-0 overflow-hidden"
+          : "opacity-100 py-1 md:py-2"
           }`}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
@@ -244,7 +244,7 @@ function Header() {
                   <FaLinkedin />
                 </a>
                 <a
-                  href="https://x.com/vigicaconsult?t=_E90eYcUQ-mPotS-MhX4Mw&s=09"
+                  href="https://www.linkedin.com/company/vigica-consult-limited-ng/posts/"
                   className="mc-social"
                   aria-label="Twitter/X"
                   title="Twitter/X"
@@ -398,8 +398,8 @@ function Header() {
                       key={item.id}
                       to={item.to}
                       className={`relative text-sm font-medium px-1 py-2 mx-2 transition-all duration-300 hover:text-blue-600 no-underline ${location.pathname === item.to
-                          ? "text-blue-600 font-semibold after:absolute after:bottom-0 after:left-0 after:w-full after:h-0.5 after:bg-blue-600"
-                          : "text-gray-600"
+                        ? "text-blue-600 font-semibold after:absolute after:bottom-0 after:left-0 after:w-full after:h-0.5 after:bg-blue-600"
+                        : "text-gray-600"
                         }`}
                     >
                       {item.label}
@@ -409,8 +409,8 @@ function Header() {
                       key={item.id}
                       onClick={() => scrollToSection(item.id)}
                       className={`relative text-sm font-medium px-1 py-2 mx-2 transition-all duration-300 hover:text-blue-600 group ${currentSection === item.id
-                          ? "text-blue-600 font-semibold after:absolute after:bottom-0 after:left-0 after:w-full after:h-0.5 after:bg-blue-600"
-                          : "text-gray-600"
+                        ? "text-blue-600 font-semibold after:absolute after:bottom-0 after:left-0 after:w-full after:h-0.5 after:bg-blue-600"
+                        : "text-gray-600"
                         }`}
                     >
                       {item.label}
@@ -458,8 +458,8 @@ function Header() {
                       key={item.id}
                       to={item.to}
                       className={`block w-full text-left px-4 py-2 rounded-lg transition-colors no-underline ${location.pathname === item.to
-                          ? "text-blue-600 bg-blue-50 font-semibold"
-                          : "text-gray-600 hover:text-blue-600 hover:bg-blue-50"
+                        ? "text-blue-600 bg-blue-50 font-semibold"
+                        : "text-gray-600 hover:text-blue-600 hover:bg-blue-50"
                         }`}
                       onClick={() => setIsMenuOpen(false)}
                     >
@@ -470,8 +470,8 @@ function Header() {
                       key={item.id}
                       onClick={() => scrollToSection(item.id)}
                       className={`block w-full text-left px-4 py-2 rounded-lg transition-colors ${currentSection === item.id
-                          ? "text-blue-600 bg-blue-50 font-semibold"
-                          : "text-gray-600 hover:text-blue-600 hover:bg-blue-50"
+                        ? "text-blue-600 bg-blue-50 font-semibold"
+                        : "text-gray-600 hover:text-blue-600 hover:bg-blue-50"
                         }`}
                     >
                       {item.label}
